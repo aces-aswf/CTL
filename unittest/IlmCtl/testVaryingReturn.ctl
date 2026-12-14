@@ -152,4 +152,64 @@ testReturn(input varying bool ifIn,
 }
     
 
+float shortCircuitAfterReturn(float value)
+{
+    if (value >= 1.)
+        return 0.;
+    if (value <= 0.25 || value >= 2.)
+        return value;
+    const float doubled = value * 2.;
+    return doubled;
+}
+
+void testExhaustedPath(input varying float rIn,
+                       input varying float gIn,
+                       input varying float bIn,
+                       output varying float rOut,
+                       output varying float gOut,
+                       output varying float bOut)
+{
+    float value = rIn;
+    if (rIn > 0.75)
+        value = shortCircuitAfterReturn(rIn);
+    rOut = value;
+    gOut = gIn;
+    bOut = bIn;
+}
+
+float shortCircuitAfterReturnAnd(float value)
+{
+    if (value >= 1.)
+        return 0.;
+    if (value >= 0.875 && value < 1.)
+        return value;
+
+    // A reachable uniform assignment and loop must still execute when
+    // some, but not all, active lanes returned.
+    int count = 0;
+    for (int i = 0; i < 2; i = i + 1)
+        count = count + 1;
+    return value * count;
+}
+
+void testExhaustedPathAnd(input varying float rIn,
+                          input varying float gIn,
+                          input varying float bIn,
+                          output varying float rOut,
+                          output varying float gOut,
+                          output varying float bOut)
+{
+    float value = rIn;
+    if (rIn > 0.75)
+        value = shortCircuitAfterReturnAnd(rIn);
+    rOut = value;
+    gOut = gIn;
+    bOut = bIn;
+}
+
+void testUniformAfterReturn(input float in, output float out)
+{
+    out = shortCircuitAfterReturnAnd(in);
+}
+
 } // namespace testVarying

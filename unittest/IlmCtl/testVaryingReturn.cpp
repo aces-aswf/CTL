@@ -59,6 +59,8 @@
 #include <ImathMath.h>
 #include <iostream>
 #include <exception>
+#include <cstdlib>
+#include <stdexcept>
 #include <assert.h>
 #include <sstream>
 #include <limits>
@@ -243,6 +245,91 @@ test1(Interpreter &interp)
 
 
 
+// Test both short-circuit operators with exhausted and partially active paths.
+static bool
+testExhaustedPath()
+{
+    struct Case
+    {
+        int lanes;
+        float input[4];
+        float expectedOr[4];
+        float expectedAnd[4];
+    };
+    const Case cases[] =
+    {
+        {2, {1.f, .5f}, {0.f, .5f}, {0.f, .5f}},
+        {2, {.5f, 1.f}, {.5f, 0.f}, {.5f, 0.f}},
+        {4, {1.f, .875f, .8125f, .5f},
+            {0.f, 1.75f, 1.625f, .5f}, {0.f, .875f, 1.625f, .5f}},
+        {4, {.5f, .8125f, .875f, 1.f},
+            {.5f, 1.625f, 1.75f, 0.f}, {.5f, 1.625f, .875f, 0.f}}
+    };
+    const char *names[] = {"testVaryingReturn::testExhaustedPath",
+                           "testVaryingReturn::testExhaustedPathAnd"};
+    const char *operators[] = {"OR", "AND"};
+    bool ok = true;
+    for (int op = 0; op < 2; ++op)
+    {
+        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+        {
+            // Use a fresh interpreter so a failed case cannot affect the next.
+            try
+            {
+                SimdInterpreter interp;
+                interp.loadModule("testVaryingReturn");
+                FunctionCallPtr call = interp.newFunctionCall(names[op]);
+                const Case &c = cases[i];
+                const size_t bytes = c.lanes * sizeof(float);
+                for (int channel = 0; channel < 3; ++channel)
+                    memcpy(call->inputArg(channel)->data(), c.input, bytes);
+                call->callFunction(c.lanes);
+                for (int channel = 0; channel < 3; ++channel)
+                {
+                    const float *expected = channel == 0 ?
+                        (op == 0 ? c.expectedOr : c.expectedAnd) : c.input;
+                    if (memcmp(call->outputArg(channel)->data(), expected, bytes) != 0)
+                        throw std::runtime_error("Unexpected output after a varying path returned");
+                }
+                cout << "Exhausted path " << operators[op] << " case " << i << " passed" << endl;
+            }
+            catch (const std::exception &e)
+            {
+                cerr << "Exhausted path " << operators[op] << " case " << i
+                     << " failed: " << e.what() << endl;
+                ok = false;
+            }
+        }
+    }
+    // Also exercise a uniform input/output with a reachable uniform loop.
+    try
+    {
+        SimdInterpreter interp;
+        interp.loadModule("testVaryingReturn");
+        FunctionCallPtr call = interp.newFunctionCall("testVaryingReturn::testUniformAfterReturn");
+        FunctionArgPtr in = call->inputArg(0);
+        FunctionArgPtr out = call->outputArg(0);
+        const float inputs[] = {.8125f, 1.f};
+        const float expected[] = {1.625f, 0.f};
+        if (in->isVarying() || out->isVarying())
+            throw std::runtime_error("Expected uniform arguments");
+        for (int i = 0; i < 2; ++i)
+        {
+            memcpy(in->data(), &inputs[i], sizeof(float));
+            call->callFunction(2);
+            if (memcmp(out->data(), &expected[i], sizeof(float)) != 0)
+                throw std::runtime_error("Unexpected uniform return value");
+        }
+        cout << "Uniform path passed" << endl;
+    }
+    catch (const std::exception &e)
+    {
+        cerr << "Uniform path failed: " << e.what() << endl;
+        ok = false;
+    }
+    return ok;
+}
+
 void
 testVaryingReturn()
 {
@@ -261,4 +348,8 @@ testVaryingReturn()
 	cerr << "ERROR -- caught exception: " << endl << e.what() << endl;
 	assert (false);
     }
+    if (!testExhaustedPath())
+        exit(EXIT_FAILURE);
+    cout << "Exhausted varying path tests passed" << endl;
+
 }
