@@ -93,7 +93,8 @@ tryToMakeUniform (SimdBoolMask &mask, SimdXContext &xcontext)
 }
 
 // Updates parentMask, setting elements to false whenever the
-// return mask is true.
+// return mask is true.  Represent an exhausted parent as uniform false
+// so executePath can recognize it without scanning the lanes.
 //
 // Returns true if the child path should return (used for looping).  This is
 // true when for all elements, if the childMask is true, the  returnMask
@@ -108,14 +109,19 @@ updateMask (SimdBoolMask &parentMask,
     bool keepRunning = false;
     if( returnMask.isVarying() )
     {
+	bool parentActive = false;
 	if(!parentMask.isVarying() )
 	    parentMask.setVarying(true);
 
 	for(int i = xcontext.regSize(); --i >= 0;)
 	{
 	    parentMask[i] = parentMask[i] && !returnMask[i];
+	    parentActive |= parentMask[i];
 	    keepRunning = keepRunning || (childMask[i] && !returnMask[i]  );
 	}
+	if (!parentActive)
+	    parentMask.setVarying(false);
+
 	return !keepRunning;
     }
     else if(returnMask[0])
@@ -169,7 +175,8 @@ SimdInst::executePath (SimdBoolMask &mask, SimdXContext &xcontext) const
 
 	SimdBoolMask &rMask = xcontext.returnMask();
 
-	if(!rMask.isVarying() && rMask[0])
+	if ((!rMask.isVarying() && rMask[0]) ||
+	    (!mask.isVarying() && !mask[0]))
 	    return;
 
 	xcontext.setLineNumber(inst->lineNumber());
